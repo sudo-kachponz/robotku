@@ -7,25 +7,25 @@
 // Deploy:
 //   npx wrangler deploy
 //   # Set robot secrets via gen-robot-id.mjs, stored in robot NVS
+//   # Hardware passwords: migrations/001_devices.sql + tools/seed-devices.mjs (Postgres)
+//   npx wrangler secret put DATABASE_URL   (Supabase transaction pooler URL, port 6543)
+
+import postgres from 'postgres';
+import { robotSecret, passwordHash, webToken, verifyWebToken } from './boxcode.js';
 
 const ID_RE = /^[2-9A-HJ-NP-Z]{6}$/;
 
-// Robot secret = first 32 hex of HMAC-SHA256(signingKey, id). Must match gen-robot-id.mjs.
-async function robotSecret(signingKey, id) {
-  const key = await crypto.subtle.importKey(
-    'raw', new TextEncoder().encode(signingKey),
-    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
-  );
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(id));
-  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
-}
-
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (url.pathname === '/ws') return handleWs(request, env);
     if (url.pathname === '/health') return json({ ok: true });
+    // /provision = the same login, kept for the setup wizard's older name.
+    if (url.pathname === '/login' || url.pathname === '/provision') {
+      if (request.method === 'OPTIONS') return preflight(request, env);
+      if (request.method === 'POST') return handleLogin(request, env, ctx);
+    }
     return new Response('not found', { status: 404 });
   },
 };
@@ -50,6 +50,14 @@ async function handleWs(request, env) {
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim());
     if (!allowed.some(a => a === origin)) {
       return closeUpgrade(4403, 'Situs ini belum diizinkan mengendalikan robot');
+    }
+    // Controller login: the token from /login (hardware password). A token that is
+    // sent must be valid; with REQUIRE_WEB_LOGIN=1 a bare relay code is refused too.
+    const token = url.searchParams.get('token');
+    if (token || env.REQUIRE_WEB_LOGIN === '1') {
+      if (!(await verifyWebToken(env.RELAY_SIGNING_KEY, rawId, token))) {
+        return closeUpgrade(4401, 'Login dulu dengan password robot (kartu di dalam box)');
+      }
     }
   }
 
@@ -96,24 +104,112 @@ function closeUpgrade(code, reason) {
   return new Response(null, { status: 101, webSocket: pair[0] });
 }
 
-function json(data, status = 200) {
+function allowedOrigin(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim());
+  return allowed.includes(origin) ? origin : null;
+}
+
+// The wizard runs on another origin (hub.robotku.id), so the browser needs CORS
+// headers to READ the answer — without them the old /provision always looked failed.
+function corsHeaders(origin) {
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'content-type',
+    Vary: 'Origin',
+  };
+}
+
+function preflight(request, env) {
+  const origin = allowedOrigin(request, env);
+  return new Response(null, { status: origin ? 204 : 403, headers: origin ? corsHeaders(origin) : {} });
+}
+
+// Log in with the hardware password from the robot box (Postgres table robot_devices,
+// see migrations/001_devices.sql). Returns the robot's relay code + robot token (the
+// setup wizard sends them to the board as SET_RELAY) and a controller token for the
+// relay socket. Same password -> same relay code, so a lost code is recoverable.
+async function handleLogin(request, env, ctx) {
+  const origin = allowedOrigin(request, env);
+  if (!origin) return json({ error: 'origin not allowed' }, 403);
+  const headers = corsHeaders(origin);
+  if (!env.RELAY_SIGNING_KEY || !env.DATABASE_URL) {
+    return json({ error: 'not_configured', message: 'Server relay belum diatur (RELAY_SIGNING_KEY / DATABASE_URL).' }, 500, headers);
+  }
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {
+    // no/invalid body -> reported as a bad format below
+  }
+  const hash = await passwordHash(body && body.password);
+  if (!hash) {
+    return json({ error: 'password_format', message: 'Password robot berbentuk XXXX-XXXX-XXXX-XXXX (ada di kartu dalam box).' }, 400, headers);
+  }
+  // prepare:false = works through Supabase's transaction pooler (pgbouncer).
+  const sql = postgres(env.DATABASE_URL, { prepare: false, max: 1, fetch_types: false, connect_timeout: 10 });
+  let rows;
+  try {
+    rows = await sql`
+      update robot_devices
+         set claimed_at = coalesce(claimed_at, now()), last_login_at = now(), login_count = login_count + 1
+       where password_hash = ${hash} and not revoked
+   returning relay_id`;
+  } catch (e) {
+    console.error('login db error:', e && e.message);
+    return json({ error: 'db_error', message: 'Database sedang bermasalah, coba lagi sebentar.' }, 503, headers);
+  } finally {
+    const closing = sql.end({ timeout: 2 });
+    if (ctx && ctx.waitUntil) ctx.waitUntil(closing);
+    else await closing;
+  }
+  if (!rows.length) {
+    return json({ error: 'bad_password', message: 'Password salah atau sudah dinonaktifkan.' }, 403, headers);
+  }
+  const id = rows[0].relay_id;
+  return json(
+    { id, secret: await robotSecret(env.RELAY_SIGNING_KEY, id), token: await webToken(env.RELAY_SIGNING_KEY, id) },
+    200,
+    headers,
+  );
+}
+
+function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extra },
   });
 }
 
 // ── Durable Object: one per robot ID ──
+//
+// Session rules (v2):
+//  - Robot liveness = last message seen. The robot sends {"command":"RELAY",
+//    "event":"robot_alive"} every 10 s (Cloudflare answers WS pings itself, so the
+//    DO never sees them). No traffic for ROBOT_STALE_MS = treat as offline, even if
+//    the socket still says OPEN (half-open TCP after a brownout reboot).
+//  - Newest controller WINS (takeover). The old one gets 4412. Reloading a tab or
+//    opening AI Labs in a new tab no longer locks the owner out with 4409.
+//  - A robot reboot does NOT kill the controller. The controller gets
+//    "robot_offline", then "robot_reconnected" (it re-sends HELLO). Only if the
+//    robot stays away ROBOT_GRACE_MS is the controller closed with 4410.
+
+const ROBOT_STALE_MS = 35000;
+const ROBOT_GRACE_MS = 30000;
+const CONTROLLER_IDLE_MS = 30000;
 
 export class RelayRoom {
   constructor(state, env) {
     this.state = state;
     this.env = env;
     this.robot = null;       // WebSocket
+    this.robotLastSeen = 0;
     this.controller = null;  // WebSocket
     this.controllerIp = null;
     this.lastControllerActivity = 0;
     this.idleTimer = null;
+    this.graceTimer = null;
     this.rateLimits = new Map(); // ip -> { fails: number, oldestFail: number }
   }
 
@@ -144,103 +240,143 @@ export class RelayRoom {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  robotOnline() {
+    return !!this.robot && this.robot.readyState === 1 && Date.now() - this.robotLastSeen < ROBOT_STALE_MS;
+  }
+
   handleRobot(ws, id) {
-    // Replace existing robot connection
-    if (this.robot) {
-      try { this.robot.close(4411, 'Robot baru tersambung'); } catch {}
+    // Replace existing robot connection (newest robot socket wins)
+    if (this.robot && this.robot !== ws) {
+      const old = this.robot;
+      this.robot = null;
+      try { old.close(4411, 'Robot baru tersambung'); } catch {}
     }
     this.robot = ws;
+    this.robotLastSeen = Date.now();
+    this.stopGraceTimer();
 
-    // Notify existing controller that robot is back
+    // Controller waited through a robot reboot -> tell it to re-HELLO
     if (this.controller) {
       this.sendRelay(this.controller, 'robot_reconnected');
+      this.sendRelay(ws, 'controller_joined');
     }
 
     ws.addEventListener('message', (event) => {
-      // Forward robot data to controller
+      this.robotLastSeen = Date.now();
+      const data = event.data;
+      // Liveness beacons stay inside the relay
+      if (typeof data === 'string' && data.length < 80 && data.includes('robot_alive')) return;
       if (this.controller) {
-        try { this.controller.send(event.data); } catch {}
+        try { this.controller.send(data); } catch {}
       }
     });
 
-    ws.addEventListener('close', () => {
-      if (this.robot === ws) {
-        this.robot = null;
-        // Notify controller
-        if (this.controller) {
-          try { this.controller.close(4410, 'Robot terputus'); } catch {}
-          this.controller = null;
-        }
-        this.stopIdleTimer();
+    const gone = () => {
+      if (this.robot !== ws) return; // an older socket closing after a replacement
+      this.robot = null;
+      if (this.controller) {
+        this.sendRelay(this.controller, 'robot_offline');
+        this.startGraceTimer();
       }
-    });
+    };
+    ws.addEventListener('close', gone);
+    ws.addEventListener('error', gone);
   }
 
   handleController(ws, id, ip) {
-    // One controller at a time
-    if (this.controller) {
-      ws.close(4409, 'Robot sedang dikendalikan pengguna lain');
-      return;
-    }
-
-    // Robot must be online
-    if (!this.robot) {
+    // Robot must be online AND recently heard from
+    if (!this.robotOnline()) {
+      if (this.robot) { try { this.robot.close(4410, 'Robot tidak merespons'); } catch {} this.robot = null; }
       this.recordFail(ip);
       ws.close(4404, 'Robot tidak ditemukan atau sedang offline');
       return;
+    }
+
+    // Takeover: the newest controller wins
+    if (this.controller) {
+      const old = this.controller;
+      this.controller = null;
+      try { old.close(4412, 'Robot dibuka di tab/perangkat lain'); } catch {}
     }
 
     this.controller = ws;
     this.controllerIp = ip;
     this.lastControllerActivity = Date.now();
 
-    // Send linked event
     this.sendRelay(ws, 'linked');
-    // Notify robot
     this.sendRelay(this.robot, 'controller_joined');
 
     this.startIdleTimer();
 
     ws.addEventListener('message', (event) => {
       this.lastControllerActivity = Date.now();
-      // Forward controller commands to robot
-      if (this.robot) {
-        try { this.robot.send(event.data); } catch {}
+      if (!this.robot) {
+        return; // robot rebooting — controller already got robot_offline
+      }
+      try {
+        this.robot.send(event.data);
+      } catch (err) {
+        console.error('[relay] robot send failed:', err);
+        this.robot = null;
+        this.sendRelay(ws, 'robot_offline');
+        this.startGraceTimer();
       }
     });
 
-    ws.addEventListener('close', () => {
-      if (this.controller === ws) {
-        this.controller = null;
-        this.controllerIp = null;
-        this.stopIdleTimer();
-        // Notify robot
-        if (this.robot) {
-          this.sendRelay(this.robot, 'controller_left');
-        }
-      }
-    });
+    const gone = () => {
+      if (this.controller !== ws) return;
+      this.controller = null;
+      this.controllerIp = null;
+      this.stopIdleTimer();
+      this.stopGraceTimer();
+      if (this.robot) this.sendRelay(this.robot, 'controller_left');
+    };
+    ws.addEventListener('close', gone);
+    ws.addEventListener('error', gone);
   }
 
   sendRelay(ws, event) {
+    if (!ws) return;
     try {
       ws.send(JSON.stringify({ command: 'RELAY', event }) + ';');
     } catch {}
   }
 
-  // ── Idle timeout: release controller lock after 10s inactivity ──
+  // ── Grace period while the robot reboots / re-joins WiFi ──
+
+  startGraceTimer() {
+    if (this.graceTimer) return;
+    this.graceTimer = setTimeout(() => {
+      this.graceTimer = null;
+      if (!this.robot && this.controller) {
+        try { this.controller.close(4410, 'Robot terputus'); } catch {}
+        this.controller = null;
+        this.controllerIp = null;
+        this.stopIdleTimer();
+      }
+    }, ROBOT_GRACE_MS);
+  }
+
+  stopGraceTimer() {
+    if (this.graceTimer) {
+      clearTimeout(this.graceTimer);
+      this.graceTimer = null;
+    }
+  }
+
+  // ── Idle timeout: release controller lock after inactivity ──
 
   startIdleTimer() {
     this.stopIdleTimer();
     this.idleTimer = setInterval(() => {
-      if (this.controller && Date.now() - this.lastControllerActivity > 10000) {
+      if (this.controller && Date.now() - this.lastControllerActivity > CONTROLLER_IDLE_MS) {
         try { this.controller.close(4408, 'Sesi berakhir karena tidak aktif'); } catch {}
         this.controller = null;
         this.controllerIp = null;
         this.stopIdleTimer();
         if (this.robot) this.sendRelay(this.robot, 'controller_left');
       }
-    }, 2000);
+    }, 5000);
   }
 
   stopIdleTimer() {

@@ -1,19 +1,36 @@
 // src/components/control/ConnectPanel.tsx
 //
-// Connect panel — capability detection (Web Bluetooth / Web Serial) + connect
-// actions. Degrades gracefully on Safari/Firefox/iOS with a "buka di Chrome/Edge"
-// notice. Reuses the framework-agnostic connection use-cases.
+// Connect panel. Two paths:
+//  - "Online (lewat internet)": robot already set up -> type its relay code or the
+//    hardware password from the box (or one tap on the last robot) -> relay.
+//  - Setup slides (picture + explanation + action per step) for a robot without WiFi:
+//    1) power it (power bank), 2) link it briefly over Bluetooth/USB, 3) relay code:
+//    the robot's own (HELLO_ACK diag.relayId) or claimed with the hardware password,
+//    4) send WiFi and wait until it is on the relay, 5) switch to the internet link
+//    (OTA updates work from there).
+// Degrades gracefully on Safari/Firefox/iOS with a "buka di Chrome/Edge" notice.
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { isBleSupported, isSerialSupported, type TransportKind } from '../../transport';
-import { connect, disconnect, provisionWifi, connectWifi, connectRelay, onTelemetry } from '../../app/connection';
-import { RELAY_ID_RE } from '../../domain/protocol';
+import {
+  connect,
+  disconnect,
+  provisionWifi,
+  provisionRelay,
+  connectWifi,
+  connectRelay,
+  onTelemetry,
+  getSavedLink,
+} from '../../app/connection';
+import { getState } from '../../app/store';
+import { RELAY_ID_RE, normalizeRobotPassword, helloLine } from '../../domain/protocol';
 import { useConnection } from '../../hooks/useConnection';
 import UnsupportedBrowserModal from './UnsupportedBrowserModal';
+import SetupArt, { type Scene } from './SetupArt';
 import styles from './ConnectPanel.module.css';
 
 export default function ConnectPanel({ onClose }: { onClose: () => void }) {
-  const { connState, robotInfo } = useConnection();
+  const { connState, robotInfo, transport } = useConnection();
   const [caps, setCaps] = useState({ ble: false, serial: false });
   const [busy, setBusy] = useState<TransportKind | null>(null);
   const [showUnsupportedModal, setShowUnsupportedModal] = useState(false);
@@ -26,7 +43,10 @@ export default function ConnectPanel({ onClose }: { onClose: () => void }) {
 
   const anySupported = caps.ble || caps.serial;
   const isConnected = connState === 'connected';
+  // Linked over Bluetooth/USB = the robot is right here: show the setup steps.
+  const localLink = isConnected && (transport?.kind === 'ble' || transport?.kind === 'serial');
 
+  // Setup links stay open (the panel continues with the relay + WiFi steps).
   async function handleConnect(kind: TransportKind) {
     if (kind === 'ble' && !caps.ble) {
       setShowUnsupportedModal(true);
@@ -36,7 +56,6 @@ export default function ConnectPanel({ onClose }: { onClose: () => void }) {
     setBusy(kind);
     try {
       await connect(kind);
-      onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (kind === 'ble' && (msg.includes('Bluetooth') || !navigator.bluetooth)) {
@@ -63,7 +82,7 @@ export default function ConnectPanel({ onClose }: { onClose: () => void }) {
             </button>
           </div>
 
-          {isConnected ? (
+          {isConnected && !localLink ? (
             <div className={styles.body}>
               <div className={styles.connectedNote}>
                 <span className={styles.okDot} />
@@ -81,31 +100,19 @@ export default function ConnectPanel({ onClose }: { onClose: () => void }) {
             </div>
           ) : (
             <div className={styles.body}>
-              <RelaySection onClose={onClose} />
-
-              <div className={styles.sectionDivider}>
-                <span>atau sambung langsung</span>
-              </div>
-
-              <button
-                className={`${styles.btn} ${styles.bleBtn}`}
-                disabled
-                style={{ opacity: 0.4, cursor: 'not-allowed' }}
-                onClick={() => handleConnect('ble')}
-              >
-                <BluetoothIcon />
-                <span>Bluetooth (nonaktif di fw 2.4.0+)</span>
-              </button>
-
-              <button
-                className={`${styles.btn} ${styles.serialBtn}`}
-                disabled={!caps.serial || busy !== null}
-                onClick={() => handleConnect('serial')}
-              >
-                <UsbIcon />
-                <span>{busy === 'serial' ? 'Menyambungkan…' : 'USB (Serial)'}</span>
-              </button>
-
+              {!localLink && <RelaySection onClose={onClose} />}
+              {!localLink && (
+                <div className={styles.sectionDivider}>
+                  <span>robot baru? setup dulu</span>
+                </div>
+              )}
+              <SetupSlides
+                localLink={localLink}
+                busy={busy}
+                canSerial={caps.serial}
+                onConnect={handleConnect}
+                onClose={onClose}
+              />
               {!anySupported && (
                 <div
                   className={styles.unsupported}
@@ -121,7 +128,8 @@ export default function ConnectPanel({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          <WifiSection isConnected={isConnected} onClose={onClose} />
+          {/* Direct WiFi (ws://) only works from http/localhost, never from the https site. */}
+          {!isHttpsPage() && <WifiSection isConnected={isConnected} onClose={onClose} />}
         </div>
       </div>
 
@@ -138,22 +146,28 @@ function RelaySection({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  // Auto-uppercase, strip spaces, max 6 chars
+  // Password XXXX-XXXX-XXXX-XXXX (preferred) or the old 6-char robot code.
   const handleInput = useCallback((val: string) => {
-    const clean = val.toUpperCase().replace(/\s/g, '').slice(0, 6);
-    setRobotCode(clean);
+    setRobotCode(
+      val
+        .toUpperCase()
+        .replace(/[^0-9A-Z-]/g, '')
+        .slice(0, 19),
+    );
     setErr(null);
   }, []);
 
   // Warn about confusing characters
   const hasConfusing = /[01IO]/.test(robotCode);
-  const isValid = RELAY_ID_RE.test(robotCode);
+  const isValid = RELAY_ID_RE.test(robotCode) || normalizeRobotPassword(robotCode) !== null;
 
-  const doConnect = async () => {
+  const saved = typeof window !== 'undefined' ? getSavedLink() : null;
+
+  const doConnect = async (input = robotCode) => {
     setBusy(true);
     setErr(null);
     try {
-      await connectRelay(robotCode);
+      await connectRelay(input);
       onClose();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -168,17 +182,29 @@ function RelaySection({ onClose }: { onClose: () => void }) {
         Online (lewat internet)
       </div>
       <div style={{ fontSize: 12, color: 'var(--ink-500)', lineHeight: 1.4, marginBottom: 8 }}>
-        Masukkan kode 6 karakter dari robot untuk mengendalikan lewat relay.
+        Masukkan password robot dari kartu di dalam box (atau kode robot 6 karakter).
       </div>
+      {saved && (
+        <button
+          className={styles.wifiBtn}
+          disabled={busy}
+          onClick={() => doConnect(saved.id)}
+          type="button"
+          style={{ width: '100%', marginBottom: 8 }}
+        >
+          Sambung lagi ke robot{' '}
+          <b style={{ fontFamily: 'monospace', letterSpacing: '0.1em' }}>{saved.id}</b>
+        </button>
+      )}
       <input
         className={styles.wifiInput}
         value={robotCode}
         onChange={(e) => handleInput(e.target.value)}
-        placeholder="Contoh: A3B7K2"
-        maxLength={6}
+        placeholder="XXXX-XXXX-XXXX-XXXX"
+        maxLength={19}
         style={{
           textAlign: 'center',
-          fontSize: 18,
+          fontSize: 16,
           fontWeight: 800,
           letterSpacing: '0.15em',
           fontFamily: 'monospace',
@@ -188,13 +214,13 @@ function RelaySection({ onClose }: { onClose: () => void }) {
       />
       {hasConfusing && robotCode.length > 0 && (
         <div style={{ fontSize: 11, color: 'var(--amber)', marginTop: 2 }}>
-          Kode robot tidak mengandung 0, 1, I, atau O. Mungkin maksudnya huruf/angka lain?
+          Password/kode robot tidak mengandung 0, 1, I, atau O. Mungkin maksudnya huruf/angka lain?
         </div>
       )}
       <button
         className={styles.wifiBtn}
         disabled={!isValid || busy}
-        onClick={doConnect}
+        onClick={() => doConnect()}
         type="button"
         style={{ width: '100%', marginTop: 8, background: 'var(--green)' }}
       >
@@ -307,8 +333,8 @@ function WifiSection({ isConnected, onClose }: { isConnected: boolean; onClose: 
             </>
           ) : (
             <div className={styles.wifiNote}>
-              Sambungkan dulu via Bluetooth/USB untuk mengirim nama WiFi ke robot — atau isi
-              alamat di bawah kalau robot sudah tersambung WiFi.
+              Sambungkan dulu via Bluetooth/USB untuk mengirim nama WiFi ke robot — atau isi alamat
+              di bawah kalau robot sudah tersambung WiFi.
             </div>
           )}
 
@@ -338,9 +364,379 @@ function WifiSection({ isConnected, onClose }: { isConnected: boolean; onClose: 
   );
 }
 
+const isHttpsPage = () =>
+  typeof window !== 'undefined' && window.isSecureContext && location.protocol === 'https:';
+
+const SLIDES: { scene: Scene; title: string; desc: string }[] = [
+  {
+    scene: 'power',
+    title: 'Nyalakan robot',
+    desc: 'Colok kabel USB-C robot ke power bank. Lampu POWER menyala merah dan layar OLED menampilkan logo Robotku.',
+  },
+  {
+    scene: 'link',
+    title: 'Sambungkan sebentar',
+    desc: 'Cuma untuk setup pertama, supaya robot bisa menerima nama WiFi. Pilih Bluetooth (robot tetap di power bank) atau colok kabel USB robot ke laptop. Pakai Chrome atau Edge.',
+  },
+  {
+    scene: 'code',
+    title: 'Kode relay robot',
+    desc: 'Kode relay adalah alamat robotmu di internet. Robot yang sudah pernah di-setup punya kodenya sendiri; robot baru memakai kode hardware dari kartu di dalam box.',
+  },
+  {
+    scene: 'wifi',
+    title: 'Masukkan WiFi',
+    desc: 'Robot butuh WiFi 2.4 GHz: WiFi rumah, sekolah, atau hotspot HP. Nama dan password dikirim lewat sambungan di langkah 2.',
+  },
+  {
+    scene: 'internet',
+    title: 'Kendalikan dari mana saja',
+    desc: 'Robot sudah online. Kabel dan Bluetooth tidak perlu lagi: buka situs ini di HP atau laptop mana pun dan masukkan kode relay. Update firmware juga lewat WiFi (OTA).',
+  },
+];
+
+/**
+ * Robot setup as swipeable slides (scroll-snap; swipe on touch, arrows/dots on desktop).
+ * Each slide: picture, explanation, and the action for that step. The deck jumps ahead
+ * by itself as steps complete (linked -> code -> WiFi -> online).
+ */
+function SetupSlides({
+  localLink,
+  busy,
+  canSerial,
+  onConnect,
+  onClose,
+}: {
+  localLink: boolean;
+  busy: TransportKind | null;
+  canSerial: boolean;
+  onConnect: (kind: TransportKind) => void;
+  onClose: () => void;
+}) {
+  const { robotInfo, transport } = useConnection();
+  const diag = robotInfo?.diag ?? {};
+  const robotRelayId =
+    typeof diag.relayId === 'string' && RELAY_ID_RE.test(diag.relayId) ? diag.relayId : '';
+  const [claimedId, setClaimedId] = useState<string | null>(null);
+  const relayId = localLink ? (claimedId ?? robotRelayId) : '';
+  const relayOnline = localLink && diag.relay === true;
+
+  const [index, setIndex] = useState(0);
+  const goTo = useCallback(
+    (i: number) => setIndex(Math.max(0, Math.min(SLIDES.length - 1, i))),
+    [],
+  );
+  // Swipe: a mostly-horizontal drag of 50 px+ flips one slide (taps still click).
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+
+  const [password, setPassword] = useState('');
+  const [ssid, setSsid] = useState('');
+  const [pass, setPass] = useState('');
+  const [work, setWork] = useState<'relay' | 'wifi' | 'switch' | null>(null);
+  const [wifi, setWifi] = useState<'idle' | 'sent' | 'up'>('idle');
+  const [wifiIp, setWifiIp] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+  // Jump to the next open step as soon as one completes.
+  useEffect(() => {
+    if (relayOnline) goTo(4);
+    else if (localLink && relayId) goTo(3);
+    else if (localLink) goTo(2);
+  }, [localLink, relayId, relayOnline, goTo]);
+
+  // The robot reports WIFI_STATUS {connected, ip} once it joins the network.
+  useEffect(
+    () =>
+      onTelemetry((m: { command?: string; connected?: boolean; ip?: string }) => {
+        if (m?.command === 'WIFI_STATUS' && m.connected) {
+          setWifi('up');
+          if (m.ip) setWifiIp(m.ip);
+        }
+      }),
+    [],
+  );
+
+  // After WiFi is sent, re-HELLO every 3 s: HELLO_ACK diag.relay says when the robot is on the relay.
+  useEffect(() => {
+    if (wifi === 'idle' || relayOnline) return;
+    const id = setInterval(() => {
+      void getState()
+        .transport?.sendLine(helloLine())
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(id);
+  }, [wifi, relayOnline]);
+
+  const run = async (kind: 'relay' | 'wifi' | 'switch', fn: () => Promise<void>) => {
+    setWork(kind);
+    setErr(null);
+    try {
+      await fn();
+    } catch (e) {
+      setErr(msg(e));
+    } finally {
+      setWork(null);
+    }
+  };
+  const claim = () => run('relay', async () => setClaimedId(await provisionRelay(password)));
+  const sendWifi = () =>
+    run('wifi', async () => {
+      await provisionWifi(ssid, pass);
+      setWifi('sent');
+    });
+  const switchToInternet = () =>
+    run('switch', async () => {
+      await disconnect(); // free the Bluetooth/USB link
+      await connectRelay(relayId);
+      onClose();
+    });
+
+  const needLink = (
+    <div className={styles.wifiNote}>
+      Sambungkan robot dulu di{' '}
+      <button type="button" className={styles.linkBtn} onClick={() => goTo(1)}>
+        langkah 2
+      </button>
+      .
+    </div>
+  );
+
+  const actions = [
+    // 1 — power on
+    <button key="a1" type="button" className={styles.wifiBtn} onClick={() => goTo(1)}>
+      Sudah menyala, lanjut →
+    </button>,
+
+    // 2 — Bluetooth / USB
+    localLink ? (
+      <div key="a2" className={styles.wifiOk}>
+        ✓ Tersambung via {transport?.kind === 'ble' ? 'Bluetooth' : 'USB'} · fw{' '}
+        {robotInfo?.fwVersion ?? '?'}
+      </div>
+    ) : (
+      <div key="a2" className={styles.slideActions}>
+        <button
+          className={`${styles.btn} ${styles.bleBtn}`}
+          disabled={busy !== null}
+          onClick={() => onConnect('ble')}
+        >
+          <BluetoothIcon />
+          <span>{busy === 'ble' ? 'Menyambungkan…' : 'Bluetooth'}</span>
+        </button>
+        <button
+          className={`${styles.btn} ${styles.serialBtn}`}
+          disabled={!canSerial || busy !== null}
+          onClick={() => onConnect('serial')}
+        >
+          <UsbIcon />
+          <span>{busy === 'serial' ? 'Menyambungkan…' : 'Kabel USB'}</span>
+        </button>
+        <div className={styles.wifiHint}>
+          Robot tidak muncul di daftar Bluetooth? Pastikan robot menyala. Di Chrome Linux, aktifkan
+          dulu chrome://flags/#enable-experimental-web-platform-features.
+        </div>
+      </div>
+    ),
+
+    // 3 — relay code
+    !localLink ? (
+      <div key="a3">{needLink}</div>
+    ) : relayId ? (
+      <div key="a3" className={styles.wifiOk}>
+        Kode relay: <b className={styles.setupCode}>{relayId}</b> — catat kode ini.
+      </div>
+    ) : (
+      <div key="a3" className={styles.slideActions}>
+        <input
+          className={styles.wifiInput}
+          value={password}
+          onChange={(e) => setPassword(e.target.value.toUpperCase())}
+          placeholder="Kode hardware XXXX-XXXX-XXXX-XXXX"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={24}
+          style={{ fontFamily: 'monospace', letterSpacing: '0.06em', textAlign: 'center' }}
+        />
+        <button
+          className={styles.wifiBtn}
+          disabled={work !== null || !password.trim()}
+          onClick={claim}
+          type="button"
+        >
+          {work === 'relay' ? 'Mengambil kode…' : 'Ambil kode relay'}
+        </button>
+      </div>
+    ),
+
+    // 4 — WiFi
+    !localLink ? (
+      <div key="a4">{needLink}</div>
+    ) : relayOnline ? (
+      <div key="a4" className={styles.wifiOk}>
+        ✓ Robot sudah online di internet
+      </div>
+    ) : !relayId ? (
+      <div key="a4" className={styles.wifiNote}>
+        Isi kode relay dulu di{' '}
+        <button type="button" className={styles.linkBtn} onClick={() => goTo(2)}>
+          langkah 3
+        </button>
+        .
+      </div>
+    ) : (
+      <div key="a4" className={styles.slideActions}>
+        <input
+          className={styles.wifiInput}
+          value={ssid}
+          onChange={(e) => setSsid(e.target.value)}
+          placeholder="Nama WiFi"
+          aria-label="Nama WiFi (2.4 GHz)"
+        />
+        <input
+          className={styles.wifiInput}
+          type="password"
+          value={pass}
+          onChange={(e) => setPass(e.target.value)}
+          placeholder="Password WiFi"
+          aria-label="Password WiFi"
+        />
+        <button
+          className={styles.wifiBtn}
+          disabled={!ssid || work !== null}
+          onClick={sendWifi}
+          type="button"
+        >
+          {work === 'wifi' ? 'Mengirim…' : 'Kirim WiFi ke robot'}
+        </button>
+        {wifi === 'sent' && (
+          <div className={styles.wifiNote}>Terkirim — robot sedang masuk WiFi…</div>
+        )}
+        {wifi === 'up' && (
+          <div className={styles.wifiNote}>
+            Robot masuk WiFi{wifiIp ? ` (${wifiIp})` : ''} ✓ — menunggu tersambung ke internet…
+          </div>
+        )}
+      </div>
+    ),
+
+    // 5 — switch to the relay
+    <div key="a5" className={styles.slideActions}>
+      {relayOnline && <div className={styles.wifiOk}>✓ Robot online · kode {relayId}</div>}
+      <button
+        className={styles.wifiBtn}
+        disabled={!relayOnline || work !== null}
+        onClick={switchToInternet}
+        type="button"
+        style={{ background: 'var(--green)' }}
+      >
+        {work === 'switch' ? 'Memindahkan…' : 'Pindah ke internet (relay)'}
+      </button>
+      {!relayOnline && (
+        <div className={styles.wifiNote}>Aktif setelah robot online (langkah 4).</div>
+      )}
+    </div>,
+  ];
+
+  return (
+    <div className={styles.slidesWrap}>
+      <div
+        className={styles.slides}
+        onPointerDown={(e) => {
+          swipeStart.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={(e) => {
+          const st = swipeStart.current;
+          swipeStart.current = null;
+          if (!st) return;
+          const dx = e.clientX - st.x;
+          if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.clientY - st.y))
+            goTo(index + (dx < 0 ? 1 : -1));
+        }}
+      >
+        <div className={styles.track} style={{ transform: `translateX(-${index * 100}%)` }}>
+          {SLIDES.map((s, i) => (
+            <section
+              key={s.scene}
+              className={styles.slide}
+              aria-label={`Langkah ${i + 1} dari ${SLIDES.length}: ${s.title}`}
+              aria-hidden={i !== index}
+            >
+              <span className={styles.stepBadge}>Langkah {String(i + 1).padStart(2, '0')}</span>
+              <h3 className={styles.slideTitle}>{s.title}</h3>
+              <div className={styles.slideArt}>
+                <SetupArt scene={s.scene} />
+              </div>
+              <p className={styles.slideDesc}>{s.desc}</p>
+              {actions[i]}
+            </section>
+          ))}
+        </div>
+      </div>
+
+      {err && <div className={styles.wifiErr}>{err}</div>}
+
+      <div className={styles.slideNav}>
+        <button
+          type="button"
+          className={styles.navArrow}
+          onClick={() => goTo(index - 1)}
+          disabled={index === 0}
+          aria-label="Langkah sebelumnya"
+        >
+          ‹
+        </button>
+        <div className={styles.dots} role="tablist" aria-label="Langkah setup">
+          {SLIDES.map((s, i) => (
+            <button
+              key={s.scene}
+              type="button"
+              role="tab"
+              aria-selected={i === index}
+              aria-label={`Langkah ${i + 1}: ${s.title}`}
+              className={i === index ? styles.dotOn : styles.dot}
+              onClick={() => goTo(i)}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          className={styles.navArrow}
+          onClick={() => goTo(index + 1)}
+          disabled={index === SLIDES.length - 1}
+          aria-label="Langkah berikutnya"
+        >
+          ›
+        </button>
+      </div>
+
+      {localLink && (
+        <button
+          className={`${styles.btn} ${styles.disconnectBtn}`}
+          onClick={async () => {
+            await disconnect();
+            onClose();
+          }}
+        >
+          Putuskan
+        </button>
+      )}
+    </div>
+  );
+}
+
 function WifiIcon() {
   return (
-    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <path d="M5 12.55a11 11 0 0 1 14 0" />
       <path d="M8.5 16.1a6 6 0 0 1 7 0" />
       <circle cx="12" cy="19.5" r="0.6" fill="currentColor" />

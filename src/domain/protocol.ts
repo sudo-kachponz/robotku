@@ -106,6 +106,21 @@ export interface RobotInfo {
   capabilities: string[];
   /** Physical ports (1-based) the firmware reports as really wired. */
   ports: number[];
+  /** Firmware >= 2.5.0: remote diagnostics (reset reason, heap, PSRAM, RSSI, relay). */
+  diag?: Record<string, unknown>;
+}
+
+/** Build RobotInfo from a HELLO_ACK frame (handshake AND re-HELLO after a robot reboot). */
+export function robotInfoFromHelloAck(msg: RobotCommand): RobotInfo {
+  const m = msg as Record<string, unknown>;
+  return {
+    fwVersion: String(m.fw ?? m.fwVersion ?? '?'),
+    board: String(m.board ?? 'Robotku'),
+    protocol: String(m.protocol ?? 'robotku-v1'),
+    capabilities: Array.isArray(m.capabilities) ? (m.capabilities as string[]) : [],
+    ports: Array.isArray(m.ports) ? (m.ports as number[]) : [],
+    ...(m.diag && typeof m.diag === 'object' ? { diag: m.diag as Record<string, unknown> } : {}),
+  };
 }
 
 /** Turn a command object into a single `;`-terminated wire line. */
@@ -201,8 +216,39 @@ export function splitLines(blob: string): string[] {
 
 // ── Relay protocol helpers ──────────────────────────────────────────────────
 
+/** Provision relay on the robot: saves ID + secret in NVS, robot auto-connects. */
+export function setRelayLine(id: string, secret: string): string {
+  return encodeCommand({ command: 'SET_RELAY', params: { id, secret } });
+}
+
+/** Generate a random 6-char robot ID from the allowed charset. */
+const RELAY_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+export function generateRobotId(): string {
+  const a = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(a, (b) => RELAY_CHARS[b % RELAY_CHARS.length]).join('');
+}
+
+/** Generate a random secret (32 hex chars). */
+export function generateRelaySecret(): string {
+  const a = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Robot ID: 6 chars, digits 2-9 + uppercase A-Z minus I and O. */
 export const RELAY_ID_RE = /^[2-9A-HJ-NP-Z]{6}$/;
+
+/**
+ * Hardware password from the card in the robot box: XXXX-XXXX-XXXX-XXXX (same
+ * alphabet). Returns the 16 bare symbols, or null when it isn't one. Mirrors
+ * normalizePassword() in server/robotku-relay/src/boxcode.js.
+ */
+export function normalizeRobotPassword(raw: string): string | null {
+  const s = raw
+    .toUpperCase()
+    .replace(/^\s*RK[-\s]*/, '')
+    .replace(/[\s-]/g, '');
+  return /^[2-9A-HJ-NP-Z]{16}$/.test(s) ? s : null;
+}
 
 /** True if the frame is a relay control message (not robot data). */
 export function isRelayFrame(msg: RobotCommand): boolean {
@@ -222,6 +268,7 @@ export const RELAY_CLOSE: Record<number, RelayRefusal> = {
   4408: { message: 'Sesi berakhir karena tidak aktif.', retry: 'no' },
   4409: { message: 'Robot sedang dikendalikan pengguna lain.', retry: 'no' },
   4410: { message: 'Robot terputus. Menyambung ulang...', retry: 'backoff' },
+  4412: { message: 'Robot sedang dibuka di tab/perangkat lain.', retry: 'no' },
   4429: { message: 'Terlalu banyak percobaan. Coba lagi sebentar lagi.', retry: 'no' },
 };
 

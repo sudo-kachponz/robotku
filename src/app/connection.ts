@@ -8,12 +8,22 @@ import {
   createTransport,
   setWsUrl,
   setRelayTarget,
+  getRelayTarget,
   RelayTransport,
   type ConnState,
   type RobotInfo,
   type TransportKind,
 } from '../transport';
-import { setWifiLine, otaUpdateLine, RELAY_ID_RE, RELAY_CLOSE } from '../domain/protocol';
+import {
+  setWifiLine,
+  setRelayLine,
+  otaUpdateLine,
+  helloLine,
+  robotInfoFromHelloAck,
+  RELAY_ID_RE,
+  normalizeRobotPassword,
+  RELAY_CLOSE,
+} from '../domain/protocol';
 import {
   setActiveTransport as storeSetTransport,
   setConnState,
@@ -41,6 +51,54 @@ export function onTelemetry(cb: TelemetryCb): () => void {
 /** Fan a telemetry frame out to every subscriber (used by the active transport). */
 export function dispatchTelemetry(msg: any): void {
   for (const cb of telemetryCbs) cb(msg);
+}
+
+// ── Saved link (survives reload / new tab) ──────────────────────────────────
+// The connection used to live ONLY in this tab's memory: a reload, a new tab or
+// opening /ai-labs by URL started with transport = null, so every command was
+// silently dropped and Fira spoke from the laptop. We remember the last relay link
+// and resume it on app start (relay needs no user gesture, unlike BLE/Serial).
+const LINK_KEY = 'robotku.lastLink';
+type SavedLink = { kind: 'relay'; id: string; token?: string };
+
+function saveLink(link: SavedLink | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (link) window.localStorage.setItem(LINK_KEY, JSON.stringify(link));
+    else window.localStorage.removeItem(LINK_KEY);
+  } catch {
+    /* private mode / storage full — resume is best-effort */
+  }
+}
+
+/** The last relay link this browser used, if any. */
+export function getSavedLink(): SavedLink | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(LINK_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as SavedLink;
+    return v && v.kind === 'relay' && RELAY_ID_RE.test(v.id) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+let resumeTried = false;
+/**
+ * Called once on app start (_app.tsx): reconnect the saved relay link quietly.
+ * The relay lets the newest controller take over, so opening AI Labs in a new tab
+ * moves the robot to that tab instead of failing with "dikendalikan pengguna lain".
+ */
+export async function resumeSavedLink(): Promise<void> {
+  if (resumeTried) return;
+  resumeTried = true;
+  const saved = getSavedLink();
+  if (!saved || getState().transport) return;
+  setRelayTarget({ id: saved.id, token: saved.token });
+  await connect('relay', true).catch(() => {
+    /* scheduleReconnect() already handles retry/backoff */
+  });
 }
 
 // ── Persistent-connection state ──────────────────────────────────────────────
@@ -153,7 +211,26 @@ export async function connect(kind: TransportKind, isReconnect = false): Promise
     }
   });
 
-  transport.onTelemetry(dispatchTelemetry);
+  transport.onTelemetry((msg) => {
+    // A re-HELLO (after the robot rebooted) refreshes board info + capabilities.
+    if ((msg as { command?: string }).command === 'HELLO_ACK' && getState().transport === transport) {
+      setRobotInfo(robotInfoFromHelloAck(msg));
+    }
+    dispatchTelemetry(msg);
+  });
+
+  if (transport instanceof RelayTransport) {
+    transport.onRelayEvent((ev) => {
+      if (getState().transport !== transport) return;
+      if (ev === 'robot_offline') {
+        showToast('Robot sedang menyambung ulang ke internet…', 'warn');
+      } else if (ev === 'robot_reconnected') {
+        showToast('Robot online lagi', 'success');
+        // The robot rebooted: re-arm its watchdog and refresh capabilities.
+        void transport.sendLine(helloLine()).catch(() => {});
+      }
+    });
+  }
 
   storeSetTransport(transport);
 
@@ -161,6 +238,10 @@ export async function connect(kind: TransportKind, isReconnect = false): Promise
     const info = await transport.connect();
     runnerSetTransport(transport);
     setRobotInfo(info);
+    if (kind === 'relay') {
+      const { id, token } = getRelayTarget();
+      saveLink({ kind: 'relay', id, ...(token ? { token } : {}) });
+    }
     setConnState('connected');
     reconnectAttempts = 0;
     lastRelayCloseCode = undefined;
@@ -207,6 +288,48 @@ export async function provisionWifi(ssid: string, pass: string): Promise<void> {
   await transport.sendLine(setWifiLine(ssid, pass));
 }
 
+const RELAY_HTTP =
+  (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_RELAY_HTTP_URL) ||
+  'https://robotku-relay.hubrobotku.workers.dev';
+
+/**
+ * Log in with the hardware password from the card inside the robot box. The relay
+ * server looks it up (Postgres) and returns the robot's relay code, its robot token
+ * (for SET_RELAY) and a controller token for the relay socket.
+ */
+export async function loginRelay(password: string): Promise<{ id: string; secret: string; token: string }> {
+  if (!normalizeRobotPassword(password)) {
+    throw new Error('Password robot berbentuk XXXX-XXXX-XXXX-XXXX (ada di kartu dalam box).');
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${RELAY_HTTP}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: password.trim() }),
+    });
+  } catch {
+    throw new Error('Server relay tidak bisa dihubungi. Cek internet lalu coba lagi.');
+  }
+  const data = (await res.json().catch(() => ({}))) as { id?: string; secret?: string; token?: string; message?: string };
+  if (!res.ok || !data.id || !data.secret || !data.token) {
+    throw new Error(data.message || 'Login robot gagal.');
+  }
+  return { id: data.id, secret: data.secret, token: data.token };
+}
+
+/**
+ * Setup wizard: log in with the box password, then send SET_RELAY to the board over
+ * the CURRENT link (BLE/USB). Returns the relay code. Same password -> same code.
+ */
+export async function provisionRelay(password: string): Promise<string> {
+  const { transport } = getState();
+  if (!transport) throw new Error('Sambungkan dulu lewat Bluetooth/USB.');
+  const { id, secret } = await loginRelay(password);
+  await transport.sendLine(setRelayLine(id, secret));
+  return id;
+}
+
 /** Connect to the robot over WiFi (WebSocket). `host` is an IP or mDNS name (robotku.local). */
 export async function connectWifi(host: string): Promise<RobotInfo> {
   const clean = host.trim().replace(/^wss?:\/\//, '').replace(/:\d+$/, '');
@@ -214,13 +337,21 @@ export async function connectWifi(host: string): Promise<RobotInfo> {
   return connect('ws');
 }
 
-/** Connect to the robot through the relay server using a 6-char robot ID. */
-export async function connectRelay(rawId: string, relayUrl?: string): Promise<RobotInfo> {
-  const id = rawId.toUpperCase().replace(/\s/g, '');
-  if (!RELAY_ID_RE.test(id)) {
-    throw new Error('Kode robot tidak valid. Harus 6 karakter (angka 2-9, huruf tanpa I dan O).');
+/**
+ * Connect through the relay. `input` is the hardware password (preferred: logs in and
+ * gets a controller token) or, for older setups, the bare 6-char robot code.
+ */
+export async function connectRelay(input: string, relayUrl?: string): Promise<RobotInfo> {
+  if (normalizeRobotPassword(input)) {
+    const { id, token } = await loginRelay(input);
+    setRelayTarget({ id, token, ...(relayUrl ? { url: relayUrl } : {}) });
+  } else {
+    const id = input.toUpperCase().replace(/\s/g, '');
+    if (!RELAY_ID_RE.test(id)) {
+      throw new Error('Masukkan password robot (XXXX-XXXX-XXXX-XXXX) atau kode robot 6 karakter.');
+    }
+    setRelayTarget({ id, ...(relayUrl ? { url: relayUrl } : {}) });
   }
-  setRelayTarget({ id, ...(relayUrl ? { url: relayUrl } : {}) });
   lastRelayCloseCode = undefined;
   return connect('relay');
 }
@@ -312,6 +443,7 @@ export async function autoConnect(): Promise<boolean> {
 export async function disconnect(): Promise<void> {
   userDisconnected = true;
   setSerialAuto(false);
+  saveLink(null); // an explicit disconnect also stops auto-resume on the next visit
   clearReconnect();
   await teardown();
 }
