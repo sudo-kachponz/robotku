@@ -1,3 +1,8 @@
+> **CATATAN (Makerkit v1.3 workspace):** README ini disalin apa adanya dari zip dan **usang** (masih menggambarkan 6 opcode).
+> Jangan dijadikan acuan. Kontrak protokol ada di `../robotku-main/src/domain/protocol.ts`, `src/robotProfiles.ts`,
+> `src/domain/boardProfile.ts`, dan `docs/opcode-status.md`. Lihat juga `../CLAUDE.md`.
+> Proyek ini **hanya PlatformIO**; `robotku-esp32.ino` dan bagian Arduino IDE di bawah tidak berlaku.
+
 # Robotku ESP32 firmware — Joystick + 6 blocks
 
 Resident command interpreter. The Robotku web app **streams** line-delimited JSON
