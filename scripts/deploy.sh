@@ -48,7 +48,12 @@ if command -v lftp >/dev/null 2>&1 && [ "${USE_PYTHON_DEPLOY:-0}" != "1" ]; then
 
   TARGET_NEXT="_next"
   TARGET_ROOT="."
-  if [ "$REMOTE_DIR" != "/" ] && [ -n "$REMOTE_DIR" ]; then
+  if [ "$REMOTE_DIR" = "/" ] || [ -z "$REMOTE_DIR" ]; then
+    # The staging site lives INSIDE the prod root (/development). Prod's out/ has no
+    # development/, so `mirror --delete` used to wipe staging on every stable deploy
+    # (403/404 on /development until the next main deploy). Never touch it from here.
+    EXCLUDES="$EXCLUDES --exclude ^development/"
+  else
     TARGET_NEXT="${REMOTE_DIR}/_next"
     TARGET_ROOT="${REMOTE_DIR}"
   fi
