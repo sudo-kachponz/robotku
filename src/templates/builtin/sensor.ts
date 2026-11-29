@@ -101,21 +101,26 @@ export const lineFollow: BuiltinTemplate = {
 export const buttonRace: BuiltinTemplate = {
   id: 'button_race',
   name: 'Balapan Tombol',
-  description: 'Sentuh TOUCH 1 untuk mulai, tepuk tangan untuk berhenti.',
+  description: 'Tekan Tombol 1 untuk mulai, Tombol 2 untuk berhenti — jaraknya tercatat.',
   collection: 'sensor',
-  tags: ['sensor', 'tombol'],
+  tags: ['sensor', 'tombol', 'jarak'],
   difficulty: 2,
-  learn: ['Blok Tunggu sampai (wait until)', 'Keluar loop dengan Break'],
+  learn: [
+    'Blok Tunggu sampai (wait until)',
+    'Reset & baca jarak tempuh',
+    'Keluar loop dengan Break',
+  ],
   thumbnail: motionThumb('M24 50 h112', '#8B5CF6', 2.4),
   program: [
     { type: 'timing_wait_until', inputs: { CONDITION: { type: 'sensor_button1' } } },
+    { type: 'sensor_reset_distance', fields: { PORT: 'G1' } },
     {
       type: 'controls_forever',
       statements: {
         DO: [
           {
             type: 'controls_if',
-            inputs: { IF0: { type: 'sensor_mic_clap' } },
+            inputs: { IF0: { type: 'sensor_button2' } },
             statements: { DO0: [{ type: 'controls_break' }] },
           },
           { type: 'move_forward', fields: { SPEED: 'medium' }, inputs: { DURATION: 0.2 } },

@@ -52,8 +52,8 @@ const FIRMWARES: Firmware[] = [
     setup: 'SET_RELAY <ID> <SECRET> lalu SET_WIFI <ssid> <pass> di Serial Monitor',
   },
   {
-    title: 'ESP32-S3 (board baru)', ver: '2.4.3-s3', manifest: '/firmware/manifest-s3.json', chip: 'ESP32-S3',
-    color: '#4f46e5', status: '🆕 board S3 v1.3 — belum ditest',
+    title: 'ESP32-S3 (board baru)', ver: '2.4.6-s3', manifest: '/firmware/manifest-s3.json', chip: 'ESP32-S3',
+    color: '#4f46e5', status: '✅ firmware Fajri, teruji di board S3 v1.3',
     desc: 'Firmware yang sama (semua fitur) untuk board ESP32-S3 v1.3.',
     feats: [true, true, true, true, true, true],
     setup: 'SET_RELAY <ID> <SECRET> lalu SET_WIFI <ssid> <pass> di Serial Monitor',

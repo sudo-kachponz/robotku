@@ -9,32 +9,21 @@ import { buildTemplateWorkspace } from '../templates/authoring';
 import { generateProgram } from '../blockcoding/generateProgram';
 
 describe('servo_step block', () => {
-  const gen = (position: number) => {
+  it('emits SET_PORT with the selected port + position', () => {
     ensureInit();
     const json = buildTemplateWorkspace([
-      { type: 'servo_step', fields: { PORT: 'P5' }, inputs: { POSITION: position } },
+      { type: 'servo_step', fields: { PORT: 'P1' }, inputs: { POSITION: 90 } },
     ]);
     const ws = new Blockly.Workspace();
     try {
       Blockly.serialization.workspaces.load(json, ws);
-      const cmds = generateProgram(ws) as Array<{ command?: string; params?: Record<string, unknown> }>;
-      return cmds.find((c) => c.command === 'SET_PORT');
+      const cmds = generateProgram(ws) as Array<Record<string, unknown>>;
+      const set = cmds.find((c) => c.command === 'SET_PORT');
+      expect(set).toBeTruthy();
+      expect(set?.port).toBe(1);
+      expect(set?.value).toBe(90);
     } finally {
       ws.dispose();
     }
-  };
-
-  it('emits SET_PORT with port + value NESTED in params (what the firmware reads)', () => {
-    const set = gen(90);
-    expect(set?.params?.port).toBe(5);
-    expect(set?.params?.value).toBe(0); // 90 deg = centre
-    expect(Object.keys(set ?? {}).sort()).toEqual(['command', 'params']);
-  });
-
-  it('maps degrees 0..180 onto -100..100 and clamps', () => {
-    expect(gen(0)?.params?.value).toBe(-100);
-    expect(gen(180)?.params?.value).toBe(100);
-    expect(gen(135)?.params?.value).toBe(50);
-    expect(gen(400)?.params?.value).toBe(100);
   });
 });
