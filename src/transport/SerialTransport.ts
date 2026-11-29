@@ -38,8 +38,16 @@ export class SerialTransport extends BaseTransport {
     // the picker.
     const remembered = (await navigator.serial.getPorts())[0] ?? null;
     let port = remembered;
+    // The port picker may only open for a real click. autoConnect / reconnect run
+    // without one; asking anyway popped Chrome's picker over and over.
+    const pick = () => {
+      if (navigator.userActivation && !navigator.userActivation.isActive) {
+        throw new Error('Port serial belum dipilih — klik "Kabel USB" untuk memilih port.');
+      }
+      return navigator.serial.requestPort({ filters: SERIAL_FILTERS });
+    };
     try {
-      if (!port) port = await navigator.serial.requestPort({ filters: SERIAL_FILTERS });
+      if (!port) port = await pick();
       // A remembered port may still be OPEN from a prior/failed attempt (its
       // close() can fail). Reuse it instead of re-opening — closeTransport already
       // releases the stream locks, so its readable/writable are usable. Only open()
@@ -49,7 +57,7 @@ export class SerialTransport extends BaseTransport {
       }
     } catch (err) {
       if (!remembered) throw err; // picker cancelled or genuinely failed
-      port = await navigator.serial.requestPort({ filters: SERIAL_FILTERS }); // remembered port dead → pick
+      port = await pick(); // remembered port dead → pick
       if (!port.readable && !port.writable) await port.open({ baudRate: BAUD_RATE });
     }
     this.port = port;

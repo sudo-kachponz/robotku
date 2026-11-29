@@ -105,6 +105,9 @@ async function teardown(): Promise<void> {
 /** Connect via the chosen transport, run the handshake, publish to the store. */
 export async function connect(kind: TransportKind, isReconnect = false): Promise<RobotInfo> {
   clearReconnect();
+  // A connect the user started themselves (not autoConnect / a reconnect) decides
+  // whether serial may be reopened by itself on the next visit.
+  if (!isReconnect && !autoConnecting) setSerialAuto(kind === 'serial');
   if (!isReconnect) {
     userDisconnected = false;
     reconnectAttempts = 0;
@@ -252,6 +255,26 @@ export async function startOtaUpdate(url: string, version: string): Promise<void
 
 let autoConnecting = false;
 
+// Only reopen serial by itself when the user's own last choice was serial: a port
+// granted once (getPorts()) used to grab the robot over USB on every visit, even for
+// users who connect over Bluetooth/relay.
+const SERIAL_AUTO_KEY = 'robotku.serialAuto';
+function setSerialAuto(on: boolean): void {
+  try {
+    if (on) window.localStorage.setItem(SERIAL_AUTO_KEY, '1');
+    else window.localStorage.removeItem(SERIAL_AUTO_KEY);
+  } catch {
+    /* private mode — auto-connect just stays off */
+  }
+}
+function serialAutoAllowed(): boolean {
+  try {
+    return window.localStorage.getItem(SERIAL_AUTO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Auto-reconnect on page load with NO click: if the user already granted a serial
  * port before (navigator.serial.getPorts()), reopen it and run the handshake.
@@ -260,7 +283,7 @@ let autoConnecting = false;
  * already connected — the Connect button still covers the first-time grant.
  */
 export async function autoConnect(): Promise<boolean> {
-  if (typeof navigator === 'undefined' || !navigator.serial) return false;
+  if (typeof navigator === 'undefined' || !navigator.serial || !serialAutoAllowed()) return false;
   // NEVER disturb an existing connection. This runs on mount of BOTH the Control and
   // Block Coding pages, so if the user connected over BLE on one page, opening the
   // other must not fire a serial connect — connect('serial') calls disconnect() first,
@@ -288,6 +311,7 @@ export async function autoConnect(): Promise<boolean> {
 /** Disconnect the active transport (if any) — USER-initiated, so no auto-reconnect. */
 export async function disconnect(): Promise<void> {
   userDisconnected = true;
+  setSerialAuto(false);
   clearReconnect();
   await teardown();
 }
