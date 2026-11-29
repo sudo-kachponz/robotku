@@ -20,6 +20,17 @@ import styles from '../../styles/Settings.module.css';
 const COMMUNITY_URL = 'https://robotku.id/#course';
 const SPEEDS: Speed[] = ['Fast', 'Medium', 'Slow'];
 
+/** Theme preview chip: dark text on light theme colours so it stays readable (WCAG 4.5:1). */
+function chipStyle(bg: string): { backgroundColor: string; color: string } {
+  const m = /^#?([0-9a-f]{6})$/i.exec(bg.trim());
+  if (!m) return { backgroundColor: bg, color: '#ffffff' };
+  const lin = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const n = parseInt(m[1], 16);
+  const L = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  // white wins only if it reaches 4.5:1, otherwise use near-black ink
+  return { backgroundColor: bg, color: 1.05 / (L + 0.05) >= 4.5 ? '#ffffff' : '#1e1b4b' };
+}
+
 export default function SettingsPage() {
   const [tab, setTab] = useState<'settings' | 'firmware' | 'guide'>('settings');
   const settings = useSettings();
@@ -239,7 +250,7 @@ function ThemeSelector() {
             <div className={styles.themeMiniPreview}>
               <span
                 className={styles.themeBlockChip}
-                style={{ backgroundColor: t.categoryColors.Movement || t.swatch[0] }}
+                style={chipStyle(t.categoryColors.Movement || t.swatch[0])}
               >
                 Maju 1 dtk
               </span>
