@@ -39,7 +39,14 @@ interface Firmware {
 
 const FIRMWARES: Firmware[] = [
   {
-    title: 'Robotku Makerkit S3 v1.3', ver: '2.7.0-s3', manifest: '/firmware/manifest-s3.json', chip: 'ESP32-S3',
+    title: 'Robotku Makerkit S3 v1.3 — Fajri', ver: '2.4.6-s3', manifest: '/firmware/manifest-s3-fajri.json', chip: 'ESP32-S3',
+    color: '#16a34a', status: '✅ firmware Fajri, teruji di board S3 v1.3',
+    desc: 'Versi stabil dari tim hardware (sama dengan hub.robotku.id): layar OLED dengan ID relay, WiFi retry.',
+    feats: [true, true, true, true, true, true],
+    setup: 'SET_RELAY <ID> <SECRET> lalu SET_WIFI <ssid> <pass> di Serial Monitor',
+  },
+  {
+    title: 'Robotku Makerkit S3 v1.3 — 2.7.0 (eksperimen)', ver: '2.7.0-s3', manifest: '/firmware/manifest-s3.json', chip: 'ESP32-S3',
     color: '#4f46e5', status: '🧪 2.7.0 = 2.6.3 + Fajri 2.4.6 (build OK, belum di-flash)',
     desc: 'Firmware lengkap untuk board Robotku: Bluetooth, WiFi, relay internet, OTA, suara, dan sensor.',
     feats: [true, true, true, true, true, true],
