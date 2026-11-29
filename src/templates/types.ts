@@ -10,7 +10,7 @@ export type TemplateCollection =
   'gerak-dasar' | 'sensor' | 'ai-kamera' | 'seni-suara' | 'tantangan';
 
 /** Hardware a template leans on — surfaced as chips and (for kamera) an AI gate. */
-export type TemplateRequirement = 'kamera' | 'ultrasonic' | 'capit';
+export type TemplateRequirement = 'kamera' | 'ultrasonic';
 
 export interface BuiltinTemplate {
   id: string;
@@ -48,5 +48,4 @@ export const COLLECTION_LABELS: Record<TemplateCollection, string> = {
 export const REQUIREMENT_LABELS: Record<TemplateRequirement, string> = {
   kamera: 'Kamera',
   ultrasonic: 'Ultrasonic',
-  capit: 'Capit',
 };

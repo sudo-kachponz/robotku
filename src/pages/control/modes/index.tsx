@@ -79,7 +79,7 @@ const MODES: ModeCard[] = [
     key: 'base',
     href: '/control/modes/base',
     title: 'Base Robot',
-    desc: 'Kendali D-pad maju/mundur/belok plus Grab & Release.',
+    desc: 'Kendali D-pad maju, mundur, dan belok.',
     accent: 'var(--blue)',
     image: baseRobotSvg,
   },

@@ -9,7 +9,7 @@
 import type { RobotSink } from './ProgramRunner';
 import type { RuntimeCommand, CommandParams } from '../domain/protocol';
 import { portIndex, NUM_PORTS } from '../domain/ports';
-import { isSupported, robotkuEsp32V3, type BoardProfile } from '../domain/boardProfile';
+import { isSupported, DEFAULT_BOARD_PROFILE, type BoardProfile } from '../domain/boardProfile';
 import { cvStore } from '../ai/cvStore';
 import { speak, listenOnce, sttSupported } from '../ailabs/speech';
 import { firaChat } from '../ailabs/brain';
@@ -141,8 +141,8 @@ function initialState(): SimState {
 
 export class SimSink implements RobotSink {
   // Same BoardProfile the toolbox guard uses (P1), so the sim and the editor agree
-  // on what this board can do. Defaults to the static Robotku V3.
-  constructor(private profile: BoardProfile = robotkuEsp32V3) {}
+  // on what this board can do. Defaults to the static Makerkit S3 profile.
+  constructor(private profile: BoardProfile = DEFAULT_BOARD_PROFILE) {}
 
   getProfile = (): BoardProfile => this.profile;
 

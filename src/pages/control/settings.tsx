@@ -7,7 +7,7 @@ import { useState } from 'react';
 import ControlLayout from '../../components/control/ControlLayout';
 import { useSettings } from '../../hooks/useDrive';
 import { setSettings, resetSettings } from '../../app/settingsStore';
-import { cloneSettings, type RobotSettings, type Speed } from '../../domain/settings';
+import { cloneSettings, BOARD_PORTS, type RobotSettings, type Speed } from '../../domain/settings';
 import { showToast } from '../../ui/toast';
 import { useAppTheme } from '../../theme/themeManager';
 import FirmwarePanel from '../../components/control/FirmwarePanel';
@@ -74,13 +74,8 @@ function SettingsTab({
       {/* Port mapping */}
       <div className={styles.card}>
         <h2 className={styles.cardTitle}>Port Mapping</h2>
-        <p className={styles.cardSub}>Pilih port (1–8) untuk tiap fungsi di setiap mode.</p>
+        <p className={styles.cardSub}>Pilih port servo (P1, P2, P5) untuk tiap fungsi di setiap mode.</p>
 
-        <MapGroup
-          label="Base · Arms"
-          ports={settings.mapping.base.arms}
-          onToggle={(p) => edit((s) => toggle(s.mapping.base.arms, p))}
-        />
         <MapGroup
           label="Base · Kiri"
           ports={settings.mapping.base.left}
@@ -99,8 +94,7 @@ function SettingsTab({
         <h2 className={styles.cardTitle}>Speed and Direction</h2>
         <p className={styles.cardSub}>Atur kecepatan tiap port dan balik arah (DEFAULT).</p>
         <div className={styles.speedTable}>
-          {Array.from({ length: 8 }, (_, i) => {
-            const port = i + 1;
+          {BOARD_PORTS.map((port) => {
             const cfg = settings.ports[port];
             return (
               <div key={port} className={styles.speedRow}>
@@ -141,14 +135,12 @@ function SettingsTab({
         <h2 className={styles.cardTitle}>Keybinds</h2>
         <p className={styles.cardSub}>Pintasan keyboard yang dipakai tiap mode.</p>
         <KeybindTable
-          title="Base / Clawbot"
+          title="Base Robot"
           rows={[
             ['Forward', ['W', '↑']],
             ['Backward', ['S', '↓']],
             ['Left', ['A', '←']],
             ['Right', ['D', '→']],
-            ['Grab', ['Q']],
-            ['Release', ['E']],
           ]}
         />
         <KeybindTable
@@ -266,8 +258,7 @@ function MapGroup({
     <div className={styles.mapRow}>
       <span className={styles.mapLabel}>{label}</span>
       <div className={styles.chips}>
-        {Array.from({ length: 8 }, (_, i) => {
-          const p = i + 1;
+        {BOARD_PORTS.map((p) => {
           const on = ports.includes(p);
           return (
             <button

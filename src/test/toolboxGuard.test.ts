@@ -25,8 +25,9 @@ function isDisabled(toolbox: any, type: string): boolean {
 describe('toolbox guard (P1)', () => {
   it('disables ghost-hardware blocks on the default profile', () => {
     const tb = getAstroidToolbox();
-    expect(isDisabled(tb, 'lcd_shape')).toBe(true); // no graphic LCD
-    expect(isDisabled(tb, 'sensor_ultrasonic')).toBe(true); // no sensors
+    // Makerkit S3: LCD blocks draw on the OLED, HC-SR04 header exists
+    expect(isDisabled(tb, 'lcd_shape')).toBe(false);
+    expect(isDisabled(tb, 'sensor_ultrasonic')).toBe(false);
     // real hardware stays enabled
     expect(isDisabled(tb, 'move_forward')).toBe(false);
     expect(isDisabled(tb, 'audio_play_tone_sec')).toBe(false);

@@ -12,7 +12,7 @@ import { getState } from '../../app/store';
 import SimStage from './SimStage';
 import { ProgramRunner, type RobotSink } from '../../runtime/ProgramRunner';
 import { SimSink, closeSharedAudio } from '../../runtime/SimSink';
-import { profileFromHello, robotkuEsp32V3, baseProfileForBoard } from '../../domain/boardProfile';
+import { profileFromHello, DEFAULT_BOARD_PROFILE, baseProfileForBoard } from '../../domain/boardProfile';
 import { TransportSink } from '../../runtime/TransportSink';
 import { FanOutSink } from '../../runtime/FanOutSink';
 import { useConnection } from '../../hooks/useConnection';
@@ -108,7 +108,7 @@ function BlockCodingInner({
     simSinkRef.current?.setProfile(
       connected && robotInfo
         ? profileFromHello(robotInfo.capabilities, robotInfo.ports, baseProfileForBoard(robotInfo.board))
-        : robotkuEsp32V3,
+        : DEFAULT_BOARD_PROFILE,
     );
   }, [connected, robotInfo]);
 
@@ -189,7 +189,7 @@ function BlockCodingInner({
       const profile =
         connected && robotInfo
           ? profileFromHello(robotInfo.capabilities, robotInfo.ports, baseProfileForBoard(robotInfo.board))
-          : robotkuEsp32V3;
+          : DEFAULT_BOARD_PROFILE;
 
       const results = searchToolboxBlocks(q, profile);
       if (flyout) {
@@ -270,7 +270,7 @@ function BlockCodingInner({
         const profile =
           connected && robotInfo
             ? profileFromHello(robotInfo.capabilities, robotInfo.ports, baseProfileForBoard(robotInfo.board))
-            : robotkuEsp32V3;
+            : DEFAULT_BOARD_PROFILE;
         const unsupported = unsupportedOpcodesInProgram(generateProgram(ws), profile);
         setPyProblems(
           unsupported.map((op) => ({

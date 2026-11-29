@@ -35,7 +35,7 @@ export const DOCS: Readonly<Record<string, DocEntry>> = Object.fromEntries(
 function withBoardNote(d: DocEntry): DocEntry {
   const op = d.signature.opcode;
   if (op && !isSupported(op)) {
-    return { ...d, boardNote: 'Belum tersedia di board Robotku V3 (butuh modul/sensor tambahan).' };
+    return { ...d, boardNote: 'Tidak tersedia di board Robotku Makerkit S3 (hardware-nya tidak ada).' };
   }
   return d;
 }

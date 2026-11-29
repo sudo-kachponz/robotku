@@ -83,43 +83,6 @@ export const balloonChase: BuiltinTemplate = {
   ],
 };
 
-export const balloonPop: BuiltinTemplate = {
-  id: 'balloon_pop',
-  name: 'Pecahkan Balon',
-  description: 'Kejar balon lalu jepit dengan capit dan bunyikan nada saat berhasil.',
-  collection: 'ai-kamera',
-  tags: ['ai', 'kamera', 'capit'],
-  requires: ['kamera', 'capit'],
-  difficulty: 3,
-  learn: ['Menggabungkan AI + aktuator', 'Mengontrol capit', 'Umpan balik suara'],
-  thumbnail: aiThumb('#EC2D8F'),
-  program: [
-    {
-      type: 'controls_forever',
-      statements: {
-        DO: [
-          {
-            type: 'controls_if',
-            inputs: { IF0: sees('balloon') },
-            statements: {
-              DO0: [
-                { type: 'move_forward', fields: { SPEED: 'medium' }, inputs: { DURATION: 0.3 } },
-                { type: 'mechanism_set_gripper', fields: { STATE: 'closed' } },
-                {
-                  type: 'audio_play_tone_sec',
-                  fields: { NOTE: 'C5', WAIT: 'true' },
-                  inputs: { DURATION: 0.3 },
-                },
-                { type: 'mechanism_set_gripper', fields: { STATE: 'open' } },
-              ],
-            },
-          },
-        ],
-      },
-    },
-  ],
-};
-
 export const rpsReferee: BuiltinTemplate = {
   id: 'rps_referee',
   name: 'Wasit Suit',
@@ -185,4 +148,4 @@ export const smileLight: BuiltinTemplate = {
   ],
 };
 
-export const aiKameraTemplates = [stopGo, balloonChase, balloonPop, rpsReferee, smileLight];
+export const aiKameraTemplates = [stopGo, balloonChase, rpsReferee, smileLight];

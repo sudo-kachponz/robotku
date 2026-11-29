@@ -18,12 +18,12 @@ import { functionsCategory } from './categories/functions'; // Functions
 import { templatesCategory } from './categories/templates'; // Templates
 import { aiCategory } from './categories/ai'; // AI
 import { BLOCK_OPCODE } from './blockcoding/blockOpcodes';
-import { isSupported, robotkuEsp32V3, type BoardProfile } from './domain/boardProfile';
+import { isSupported, DEFAULT_BOARD_PROFILE, type BoardProfile } from './domain/boardProfile';
 
 // P1 — board profile guard. Blocks whose opcode the active board can't run are
 // left in the toolbox but greyed + non-draggable (never deleted, so another board
 // profile can still surface them later). Walks category trees recursively.
-const DISABLED_TOOLTIP = 'Hardware ini tidak ada pada board Robotku V3';
+const DISABLED_TOOLTIP = 'Hardware ini tidak ada pada board robot yang tersambung';
 
 // Drop labels that no longer precede any block (after unsupported blocks are cut).
 function dropOrphanLabels(contents: any[]): any[] {
@@ -61,7 +61,7 @@ function guardItem(item: any, profile: BoardProfile, hide: boolean): any {
 }
 
 export function getAstroidToolbox(
-  profile: BoardProfile = robotkuEsp32V3,
+  profile: BoardProfile = DEFAULT_BOARD_PROFILE,
   hideUnsupported = false,
 ): Blockly.utils.toolbox.ToolboxDefinition {
   const contents = [

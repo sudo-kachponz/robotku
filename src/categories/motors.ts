@@ -17,13 +17,11 @@ const SPEED_OPTIONS: [string, string][] = [
   ['Medium', 'medium'],
   ['Fast', 'fast'],
 ];
-// Drive ports are the PWM/servo ports P1..P5 (this board has no motor ports).
-// LEFT defaults to P1, RIGHT to P2 — the two drive servos verified on hardware.
+// Servo ports that exist on the Makerkit S3 v1.3: P1 left wheel, P2 right wheel,
+// P5 accessory servo (P3/P4 are not wired; old projects that picked them fall back to P1).
 const MOTOR_PORTS: [string, string][] = [
   ['P1', 'P1'],
   ['P2', 'P2'],
-  ['P3', 'P3'],
-  ['P4', 'P4'],
   ['P5', 'P5'],
 ];
 
@@ -122,10 +120,8 @@ defineOnce([
       {
         type: 'field_dropdown',
         name: 'WHEELS',
-        options: [
-          ['2 WHEEL', '2'],
-          ['4 WHEEL', '4'],
-        ],
+        // The robot has two wheels; '4' is accepted by the generator for old projects.
+        options: [['2 WHEEL', '2']],
       },
     ],
     previousStatement: null,

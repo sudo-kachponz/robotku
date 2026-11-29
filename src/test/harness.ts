@@ -10,6 +10,9 @@ import { initializeAstroidEditor } from '../core';
 import { getAstroidToolbox } from '../toolbox';
 import { generateProgram } from '../blockcoding/generateProgram';
 import { SimSink, type SimState } from '../runtime/SimSink';
+// Parity suites document the legacy V3 gating (sim ignores what V3 lacks); the app's
+// default is the Makerkit S3 profile, covered in boardProfile/toolboxGuard tests.
+import { robotkuEsp32V3 } from '../domain/boardProfile';
 import { ProgramRunner, type RobotSink } from '../runtime/ProgramRunner';
 
 let inited = false;
@@ -153,7 +156,7 @@ export interface PendingRun {
  * where the test drives stop()/timing itself. Await `done` after stopping.
  */
 export function startRun(commands: any[], opts: RunOpts = {}): PendingRun {
-  const sink = new SimSink();
+  const sink = new SimSink(robotkuEsp32V3);
   const speed = opts.speed ?? 4;
   sink.setSpeed(speed);
   const log: Array<{ command: string; params?: any }> = [];

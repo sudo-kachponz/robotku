@@ -10,7 +10,7 @@
 // block starts emitting an opcode that isn't listed here.
 
 import { astroidV2 } from '../robotProfiles';
-import { isSupported, robotkuEsp32V3, type BoardProfile } from '../domain/boardProfile';
+import { isSupported, DEFAULT_BOARD_PROFILE, type BoardProfile } from '../domain/boardProfile';
 
 const C = astroidV2.commands;
 
@@ -64,7 +64,7 @@ export const BLOCK_OPCODE: Readonly<Record<string, string>> = {
  */
 export function unsupportedOpcodesInProgram(
   commands: { command?: string }[],
-  profile: BoardProfile = robotkuEsp32V3,
+  profile: BoardProfile = DEFAULT_BOARD_PROFILE,
 ): string[] {
   const bad = new Set<string>();
   for (const c of commands) {

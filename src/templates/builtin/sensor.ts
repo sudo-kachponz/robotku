@@ -48,56 +48,6 @@ export const avoidObstacle: BuiltinTemplate = {
   ],
 };
 
-export const lineFollow: BuiltinTemplate = {
-  id: 'line_follow',
-  name: 'Ikuti Garis',
-  description: 'Dua sensor cahaya di G1 & G2 memandu robot menyetir kiri atau kanan.',
-  collection: 'sensor',
-  tags: ['sensor', 'analog', 'steering'],
-  difficulty: 3,
-  learn: ['Membaca pin analog', 'Membandingkan dua sensor', 'Menyetir dengan nilai steering'],
-  thumbnail: motionThumb('M28 78 q40 -60 104 -40', '#8B5CF6', 3),
-  program: [
-    {
-      type: 'controls_forever',
-      statements: {
-        DO: [
-          {
-            type: 'controls_if',
-            extraState: { hasElse: true },
-            inputs: {
-              IF0: {
-                type: 'logic_compare',
-                fields: { OP: 'GT' },
-                inputs: {
-                  A: { type: 'sensor_get_analog', fields: { PORT: 'G1' } },
-                  B: { type: 'sensor_get_analog', fields: { PORT: 'G2' } },
-                },
-              },
-            },
-            statements: {
-              DO0: [
-                {
-                  type: 'move_steer',
-                  fields: { STEERING: '-40', SPEED: 'medium' },
-                  inputs: { DURATION: 0.2 },
-                },
-              ],
-              ELSE: [
-                {
-                  type: 'move_steer',
-                  fields: { STEERING: '40', SPEED: 'medium' },
-                  inputs: { DURATION: 0.2 },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    },
-  ],
-};
-
 export const buttonRace: BuiltinTemplate = {
   id: 'button_race',
   name: 'Balapan Tombol',
@@ -126,4 +76,4 @@ export const buttonRace: BuiltinTemplate = {
   ],
 };
 
-export const sensorTemplates = [avoidObstacle, lineFollow, buttonRace];
+export const sensorTemplates = [avoidObstacle, buttonRace];

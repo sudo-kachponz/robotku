@@ -324,10 +324,7 @@ function ArenaSection({
         <RobotSprite
           fwd={state.fwd}
           turn={state.turn}
-          gripperOpen={state.gripperOpen > 0.5}
           reduced={reduced}
-          headYaw={state.headYaw}
-          headPitch={state.headPitch}
         />
       </div>
 
@@ -484,41 +481,8 @@ function SensorRack({ sink, state }: { sink: SimSink; state: SimState }) {
         disabled={!!state.obstacle}
         onChange={(v) => sink.setUltrasonic(v)}
       />
-      <Slider
-        label="Cahaya"
-        unit="lux"
-        min={0}
-        max={1000}
-        value={s.light}
-        onChange={(v) => sink.setSensorScalar('light', v)}
-      />
-      <Slider
-        label="Suhu"
-        unit="°C"
-        min={-10}
-        max={60}
-        value={s.temperature}
-        onChange={(v) => sink.setSensorScalar('temperature', v)}
-      />
-      <Slider
-        label="Kelembapan"
-        unit="%"
-        min={0}
-        max={100}
-        value={s.humidity}
-        onChange={(v) => sink.setSensorScalar('humidity', v)}
-      />
-      <div className={styles.roRow}>
-        <span>Arah (heading)</span>
-        <b>{Math.round(state.headingDeg) % 360}°</b>
-      </div>
-      <div className={styles.roRow}>
-        <span>Jarak tempuh</span>
-        <b>{s.distance} cm</b>
-      </div>
       <div className={styles.holdRow}>
-        <HoldBtn label="Button 1" active={!!s.button1} onHold={(p) => sink.holdButton(1, p)} />
-        <HoldBtn label="Button 2" active={!!s.button2} onHold={(p) => sink.holdButton(2, p)} />
+        <HoldBtn label="Touch 1" active={!!s.button1} onHold={(p) => sink.holdButton(1, p)} />
         <span
           className={`${styles.recLamp} ${state.recording ? styles.recOn : ''}`}
           title="Recording"

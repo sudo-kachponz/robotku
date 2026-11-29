@@ -43,11 +43,14 @@ export function applyPortTuning(value: number, cfg: PortConfig | undefined): num
   return cfg.invert ? -scaled : scaled;
 }
 
+/** Servo ports that exist on the Makerkit S3 v1.3: P1 left wheel, P2 right wheel, P5 accessory. */
+export const BOARD_PORTS: readonly number[] = [1, 2, 5];
+
 export const DEFAULT_SETTINGS: RobotSettings = {
   mapping: {
-    base: { left: [1, 3], right: [2, 4], arms: [5, 6] },
-    tank: { left: [1, 3], right: [2, 4], turret: [5] },
-    joystick: { left: [1, 3], right: [2, 4], customY: [5], customX: [6] },
+    base: { left: [1], right: [2], arms: [5] },
+    tank: { left: [1], right: [2], turret: [5] },
+    joystick: { left: [1], right: [2], customY: [5], customX: [] },
   },
   ports: Object.fromEntries(
     Array.from({ length: 8 }, (_, i) => [i + 1, { speed: 'Fast', invert: false } as PortConfig]),

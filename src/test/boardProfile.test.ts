@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   robotkuEsp32V3,
+  DEFAULT_BOARD_PROFILE,
   isSupported,
   portIsWired,
   profileFromHello,
@@ -10,15 +11,21 @@ import { SimSink } from '../runtime/SimSink';
 
 describe('BoardProfile (P0)', () => {
   it('supports real hardware opcodes, rejects ghost ones', () => {
+    // default = Makerkit S3 v1.3 (the board we ship)
     expect(isSupported('MOVE_TIMED')).toBe(true);
     expect(isSupported('SET_PORT')).toBe(true);
     expect(isSupported('PLAY_TONE')).toBe(true);
     expect(isSupported('SET_LED_COLOR')).toBe(true);
-    // no matrix / LCD / head servo / sensors on this board
+    expect(isSupported('LCD_SHAPE')).toBe(true);          // drawn on the OLED
+    expect(isSupported('GET_SENSOR_DATA')).toBe(true);    // touch, mic, AUX, HC-SR04
+    // no matrix / head servo / gripper / encoders on this board
     expect(isSupported('DISPLAY_MATRIX')).toBe(false);
-    expect(isSupported('LCD_SHAPE')).toBe(false);
     expect(isSupported('SET_HEAD_POSITION')).toBe(false);
-    expect(isSupported('GET_SENSOR_DATA')).toBe(false);
+    expect(isSupported('SET_GRIPPER')).toBe(false);
+    expect(isSupported('RESET_HEADING')).toBe(false);
+    // the legacy V3 profile still gates its own (smaller) set
+    expect(isSupported('LCD_SHAPE', robotkuEsp32V3)).toBe(false);
+    expect(isSupported('GET_SENSOR_DATA', robotkuEsp32V3)).toBe(false);
   });
 
   it('never guards host-only opcodes', () => {
@@ -43,12 +50,12 @@ describe('BoardProfile (P0)', () => {
 
   it('falls back to static profile when HELLO_ACK omits fields', () => {
     const same = profileFromHello(undefined, undefined);
-    expect(same.opcodes).toBe(robotkuEsp32V3.opcodes);
-    expect(same.ports).toBe(robotkuEsp32V3.ports);
+    expect(same.opcodes).toBe(DEFAULT_BOARD_PROFILE.opcodes);
+    expect(same.ports).toBe(DEFAULT_BOARD_PROFILE.ports);
   });
 
   it('SimSink.setProfile adopts a connected board live (mirror mode)', async () => {
-    const sink = new SimSink(); // static V3: turning works
+    const sink = new SimSink(); // static S3: turning works
     await sink.exec({ command: 'TURN_TIMED', params: { direction: 'left', speed: 60, duration_ms: 100 } });
     expect(sink.getState().simConsole).toHaveLength(0);
 

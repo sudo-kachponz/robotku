@@ -14,7 +14,7 @@ import { ingestTelemetry } from '../../../runtime/telemetryCache';
 import { getCategoryTint } from '../../../visual/categoryColors';
 import { registerTemplatesFlyout } from '../../../categories/templates';
 import { subscribe } from '../../../app/store';
-import { profileFromHello, robotkuEsp32V3 } from '../../../domain/boardProfile';
+import { profileFromHello, DEFAULT_BOARD_PROFILE } from '../../../domain/boardProfile';
 import { getStoredTheme } from '../../../theme/themeManager';
 import type { RobotInfo } from '../../../transport';
 
@@ -84,7 +84,7 @@ export function useBlocklyWorkspace(blocklyDivRef: React.RefObject<HTMLDivElemen
       theme: getRobotkuTheme(currentThemeId),
       // Phones: hide blocks the board can't run so the cramped flyout only shows
       // usable (short) blocks instead of long greyed clutter.
-      toolbox: getAstroidToolbox(robotkuEsp32V3, window.innerWidth < 768),
+      toolbox: getAstroidToolbox(DEFAULT_BOARD_PROFILE, window.innerWidth < 768),
       renderer: 'zelos',
       toolboxPosition: 'start',
       trashcan: false,
@@ -146,7 +146,7 @@ export function useBlocklyWorkspace(blocklyDivRef: React.RefObject<HTMLDivElemen
       lastRobotInfo = s.robotInfo;
       const profile = s.robotInfo
         ? profileFromHello(s.robotInfo.capabilities, s.robotInfo.ports)
-        : robotkuEsp32V3;
+        : DEFAULT_BOARD_PROFILE;
       workspace.updateToolbox(getAstroidToolbox(profile, window.innerWidth < 768));
     });
 

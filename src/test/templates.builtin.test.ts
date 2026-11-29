@@ -44,9 +44,9 @@ function fingerprint(s: SimState): string {
 const IDLE_FINGERPRINT = fingerprint(new SimSink().getState());
 
 describe('Templates: built-in catalogue', () => {
-  it('ships exactly 15 templates with unique ids', () => {
-    expect(BUILTIN_TEMPLATES.length).toBe(15);
-    expect(new Set(BUILTIN_TEMPLATES.map((t) => t.id)).size).toBe(15);
+  it('ships exactly 13 templates with unique ids', () => {
+    expect(BUILTIN_TEMPLATES.length).toBe(13);
+    expect(new Set(BUILTIN_TEMPLATES.map((t) => t.id)).size).toBe(13);
   });
 
   for (const tpl of BUILTIN_TEMPLATES) {

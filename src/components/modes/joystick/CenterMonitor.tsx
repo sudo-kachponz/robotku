@@ -81,7 +81,6 @@ export function CenterMonitor({
           <RobotSprite
             fwd={fwdIntent}
             turn={turnIntent}
-            gripperOpen={false}
             reduced={false}
           />
         </div>

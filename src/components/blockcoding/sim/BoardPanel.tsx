@@ -318,7 +318,7 @@ export default function BoardPanel({ state }: { state: SimState }) {
         >
           <InfoIcon size={16} />
           <span>
-            Klik pin header <strong>{pending === 'servo' ? 'Servo (Atas: P1 - P5)' : 'I2C BUS (Bawah: I1 - I5)'}</strong> di
+            Klik pin header <strong>{pending === 'servo' ? 'Servo (Atas: P1, P2, P5)' : 'I2C BUS (Bawah: I1 - I5)'}</strong> di
             papan untuk menancapkan kabel {pending === 'servo' ? 'Servo SG90' : 'Layar OLED SSD1306'}.
           </span>
         </div>
@@ -481,7 +481,7 @@ export default function BoardPanel({ state }: { state: SimState }) {
               <div style={{ background: 'var(--surface-2)', padding: 8, borderRadius: 6, border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--amber)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: 'var(--amber)' }} />
-                  <span>Port PWM (P1 - P5) → Motor Servo SG90</span>
+                  <span>Port servo (P1, P2, P5) → Motor Servo SG90</span>
                 </div>
                 <div style={{ display: 'grid', gap: 3.5, fontSize: 10.5, color: 'var(--ink-700)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>

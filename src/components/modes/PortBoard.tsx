@@ -43,8 +43,8 @@ export default function PortBoard({
     >
       <MakerkitBoardArt pixelColors={pixelColors ?? [0, 1, 2, 3].map(() => ledColor ?? null)}>
         {active.map((on, i) => {
+          if (![1, 2, 5].includes(i + 1)) return null;   // P3/P4 are not wired on the Makerkit S3 v1.3
           const x = HEADER_X[String(i + 1)];
-          // shortcut: ports without a header (only P4 on v1.3) park their chip at x=150; give each its own spot if a board lacks more
           return (
             <g key={i}>
               {x != null && (

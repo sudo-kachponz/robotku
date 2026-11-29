@@ -56,7 +56,7 @@ defineOnce([
     nextStatement: null,
     style: 'looks_blocks',
     inputsInline: true,
-    tooltip: 'Atur kecerahan layar OLED (kontras 0-100%). LED RGB digital tidak bisa diredupkan.',
+    tooltip: 'Atur kecerahan layar OLED (kontras 0-100%).',
   },
   // --- RGB LED (Robotku FW-06): Visual Color Picker + duration ---
   {
@@ -119,7 +119,7 @@ defineOnce([
     nextStatement: null,
     style: 'looks_blocks',
     inputsInline: true,
-    tooltip: 'Light the RGB LED a color, held for N seconds.',
+    tooltip: 'Nyalakan keempat LED (NeoPixel) dengan satu warna selama N detik.',
   },
   // --- NeoPixel (WS2812B strip, Makerkit V1.2) ---
   {
@@ -335,12 +335,11 @@ export const looksCategory = {
     { kind: 'block', type: 'display_text' },
     { kind: 'block', type: 'display_kaomoji' },
     { kind: 'block', type: 'display_set_brightness' },
-    { kind: 'label', text: 'RGB LED' },
+    { kind: 'label', text: 'LED (4 lampu)' },
     { kind: 'block', type: 'set_led_color', inputs: durShadow },
-    { kind: 'label', text: 'NeoPixel' },
     { kind: 'block', type: 'neopixel_set' },
     { kind: 'block', type: 'neopixel_effect', inputs: durShadow },
-    { kind: 'label', text: 'LCD Screen' },
+    { kind: 'label', text: 'Gambar di layar OLED' },
     { kind: 'block', type: 'lcd_shape', inputs: durShadow },
     { kind: 'block', type: 'lcd_text', inputs: durShadow },
     { kind: 'block', type: 'lcd_clear' },

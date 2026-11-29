@@ -143,12 +143,6 @@ export default function CvPanel({ open, onClose }: { open: boolean; onClose: () 
           >
             Webcam
           </button>
-          <button
-            className={`${styles.segBtn} ${state.source === 'esp32' ? styles.segBtnOn : ''}`}
-            onClick={() => cvStore.startEsp32()}
-          >
-            ESP32-Cam
-          </button>
         </div>
 
         <select
@@ -183,10 +177,10 @@ export default function CvPanel({ open, onClose }: { open: boolean; onClose: () 
           {!live && (
             <div className={styles.emptyState}>
               {state.status === 'denied'
-                ? 'Enter learning element. Check permissions and try again.'
+                ? 'Izin kamera ditolak. Izinkan kamera di browser lalu coba lagi.'
                 : state.status === 'error'
                   ? (state.error ?? 'Kamera tidak tersedia.')
-                  : 'Kamera mati. Pilih Webcam atau ESP32-Cam untuk mulai.'}
+                  : 'Kamera mati. Pilih Webcam untuk mulai.'}
               <div>
                 <button className={styles.btnSmall} onClick={() => cvStore.startCamera()}>
                   Nyalakan Kamera

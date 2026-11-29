@@ -171,8 +171,39 @@ export const robotkuMakerkitV12: BoardProfile = {
   sensors: { ultrasonic: false, temperature: false, humidity: false, light: false, heading: false, mic: true },
 };
 
+/**
+ * Makerkit ESP32-S3 v1.3 — the board we ship. Drive servos P1/P2, accessory servo P5,
+ * OLED (the LCD blocks draw on it), buzzer, 4x WS2812B, I2S speaker + mic, TOUCH 1,
+ * AUX G1-G6, optional HC-SR04. Opcodes = the 2.6.3/2.7.0 firmware's HELLO_ACK
+ * capabilities minus the no-hardware aliases (head/gripper/claw/reset distance/heading).
+ * This is the offline / guest / simulator default.
+ */
+export const robotkuMakerkitS3: BoardProfile = {
+  id: 'robotku-makerkit-s3-v1.3',
+  name: 'Robotku Makerkit S3 v1.3',
+  opcodes: new Set<string>([
+    ...ROBOTKU_MAKERKIT_V12_OPCODES,
+    'SET_PORT', 'ATTACH', 'DETACH', 'STOP_ALL', 'STOP', 'MOVE_TIMED', 'TURN_TIMED', 'STEER_TIMED',
+    'DRIVE_DIRECT', 'ESTOP', 'PLAY_TONE', 'SET_LED_COLOR', 'NEOPIXEL_SET', 'NEOPIXEL_EFFECT',
+    'SPEAKER_TONE', 'SPEAKER_PLAY_PCM', 'TTS_BEGIN', 'TTS_CHUNK', 'TTS_END', 'GET_SENSOR_DATA',
+    'MIC_STT', 'MIC_STOP', 'DISPLAY_TEXT', 'DISPLAY_BITMAP', 'LCD_TEXT', 'LCD_SHAPE', 'LCD_CLEAR',
+    'SET_LED_BRIGHTNESS', 'SET_VOLUME', 'STOP_SOUNDS', 'PLAY_SOUND_EFFECT', 'SET_BPM',
+    'RECORD_AUDIO', 'PLAY_RECORDING', 'SET_ANALOG', 'SET_DIGITAL',
+  ]),
+  ports: {
+    1: { gpio: 10, role: 'drive-left', wired: true },
+    2: { gpio: 9, role: 'drive-right', wired: true },
+    5: { gpio: 19, role: 'aux-servo', wired: true },
+  },
+  actuators: { servoL: true, servoR: true, buzzer: true, rgbLed: false, neopixel: true, speaker: true, oled: true, gripper: false },
+  sensors: { ultrasonic: true, temperature: false, humidity: false, light: false, heading: false, mic: true },
+};
+
+/** The profile used whenever no robot is connected (toolbox, docs, simulator). */
+export const DEFAULT_BOARD_PROFILE = robotkuMakerkitS3;
+
 /** All known static board profiles, keyed by id. Fallbacks for offline/guest/sim. */
-export const BOARD_PROFILES: readonly BoardProfile[] = [robotkuEsp32V3, robotkuMakerkitV12];
+export const BOARD_PROFILES: readonly BoardProfile[] = [robotkuMakerkitS3, robotkuEsp32V3, robotkuMakerkitV12];
 
 /**
  * Pick the STATIC base profile from a HELLO_ACK identity (§7: differentiate by the
@@ -181,18 +212,19 @@ export const BOARD_PROFILES: readonly BoardProfile[] = [robotkuEsp32V3, robotkuM
  * back to V3, which is the backward-compat guarantee for firmware already in the field.
  */
 export function baseProfileForBoard(board?: string): BoardProfile {
+  if (board && /s3/i.test(board)) return robotkuMakerkitS3;
   if (board && /makerkit/i.test(board)) return robotkuMakerkitV12;
   return robotkuEsp32V3;
 }
 
 /** Is `opcode` runnable on this board? Host/meta opcodes are always true. */
-export function isSupported(opcode: string, profile: BoardProfile = robotkuEsp32V3): boolean {
+export function isSupported(opcode: string, profile: BoardProfile = robotkuMakerkitS3): boolean {
   if (HOST_ONLY.has(opcode)) return true;
   return profile.opcodes.has(opcode);
 }
 
 /** Is physical port `port` (1-based) soldered & usable on this board? */
-export function portIsWired(port: number, profile: BoardProfile = robotkuEsp32V3): boolean {
+export function portIsWired(port: number, profile: BoardProfile = robotkuMakerkitS3): boolean {
   return profile.ports[port]?.wired ?? false;
 }
 
@@ -204,7 +236,7 @@ export function portIsWired(port: number, profile: BoardProfile = robotkuEsp32V3
 export function profileFromHello(
   caps: readonly string[] | undefined,
   ports: readonly number[] | undefined,
-  base: BoardProfile = robotkuEsp32V3,
+  base: BoardProfile = robotkuMakerkitS3,
 ): BoardProfile {
   const opcodes = caps && caps.length ? new Set<string>(caps) : base.opcodes;
 

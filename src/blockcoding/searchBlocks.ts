@@ -4,7 +4,7 @@
 // Supports bilingual (Indonesian & English) search across all categories and blocks.
 
 import { getAstroidToolbox } from '../toolbox';
-import { type BoardProfile, robotkuEsp32V3 } from '../domain/boardProfile';
+import { type BoardProfile, DEFAULT_BOARD_PROFILE } from '../domain/boardProfile';
 
 // Keyword synonyms map for smart Indonesian & English search
 const BLOCK_KEYWORDS: Record<string, string[]> = {
@@ -81,7 +81,7 @@ const BLOCK_KEYWORDS: Record<string, string[]> = {
 
 export function searchToolboxBlocks(
   query: string,
-  profile: BoardProfile = robotkuEsp32V3,
+  profile: BoardProfile = DEFAULT_BOARD_PROFILE,
 ): any[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
